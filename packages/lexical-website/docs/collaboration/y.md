@@ -282,7 +282,12 @@ content with random values" in [Limits](#limits)).
   pending is part of it). Two clients that initialize the same content in a
   document at once write it once, when they would write the same items
   (clients with different block id configurations, or different
-  `schemaVersion`s, write different ones, so the content shows twice). That
+  `schemaVersion`s, write different ones, so the content shows twice). Root
+  NodeState in the initial content is written right after it in the same
+  transaction, but is not part of the content's bytes, so it does not keep
+  the content from merging: equal root
+  NodeState is written once, and different values of one key resolve as two
+  writes of that key do. That
   holds for a root inside another shared type and for a root that held
   content before, when both clients loaded the same state of the document
   (the initial content of such a root is written on a copy of the whole
@@ -699,6 +704,19 @@ _A link: the characters carry its URL._
 tables, rows and cells, decorators, custom containers. An element holds its
 own sequence.
 
+NodeState on the root (`$setState($getRoot(), …)`, where Lexical keeps
+document-level values such as a title) is stored on the root itself, one
+attribute per key, and reaches every client, a fresh load and a server's
+headless read. Each key merges on its own: two collaborators who set
+different keys at once both keep theirs, and when they set the same key,
+one value wins on every client. A set-valued state (`arraySetValue`) merges
+by member, as on any node. A key holding one object (or one JSON string)
+is one value: two collaborators who change different entries of it at once
+keep one of the two. Where collaborators edit entries independently (a list
+of options, say), use a set-valued state or one key per entry. Keep values
+that belong to one client (its own view settings, say) out of root
+NodeState: every collaborator gets them.
+
 ```mermaid
 block-beta
   columns 5
@@ -814,7 +832,9 @@ a writer that adds a requirement also raises the layout record, or relies
 on its server's fence to keep those clients out. The root also
 records the layout versions the document needs
 (`lexical-y:1`, a record that only grows) and, per type, the storage kind its
-first write chose (`k:<type>`).
+first write chose (`k:<type>`). The root node's own NodeState is a root
+attribute `s:<key>` per key (a set-valued state, `s:<key>\u001f<member>` per
+member), next to these records.
 
 ```mermaid
 block-beta
@@ -1849,6 +1869,11 @@ and a capture that has no editor JSON returns an error that names `migrate`.
   seen twice rather than never. A store of your own whose `claimCapture` does not set `claimedAt`
   has every unresolved claim count as old; one that ignores `retake` never
   takes a claim again.
+- **Root NodeState is not in the report or the replay.**
+  `describeUnsyncedEdits` and the replay compare top-level blocks, so a
+  change of NodeState on the root (`$setState($getRoot(), …)`) in edits
+  that did not sync is neither reported nor replayed. An app that needs to
+  recover such a value keeps it itself.
 - **The offline entry imports `@lexical/y/headless`**, so a page that uses
   the session ships the headless editor too. A bundler drops it from a page
   that imports the store alone.
@@ -1867,9 +1892,6 @@ not merge as a user might expect:
   a later update. A slot set while the binding is read only, on a node that
   cannot hold stored slots, is not written, and the re-read of what that
   update changed removes it.
-- **NodeState on the root** is not stored and does not reach other clients:
-  it stays on the editor that set it. An app that keeps document metadata
-  there shares it itself.
 - **Text inserted inside a marked range.** A NodeState value on text (a
   comment id, a suggestion id) is a pair around its characters, so text a
   collaborator inserts inside the range at the same time shows the value

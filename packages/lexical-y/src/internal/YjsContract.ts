@@ -252,10 +252,16 @@ export function yjsMembers() {
     },
     StructStore: {
       clients: (s: StructStore) => isMap(s.clients),
+      // A seed's id leaves the root's NodeState out of the deletes it is
+      // hashed from (D141).
+      ds: (s: StructStore) => isObject(s.ds),
       getClock: (s: StructStore) => isFunction(s.getClock),
       getItem: (s: StructStore) => isFunction(s.getItem),
       pendingDs: (s: StructStore) => isSet(s.pendingDs),
       pendingStructs: (s: StructStore) => isSet(s.pendingStructs),
+      // A seed's id leaves the root's NodeState out of the state vector
+      // (D141), which it builds as Yjs does, skipped ranges included.
+      skips: (s: StructStore) => isObject(s.skips),
     },
     // The gap repair (LoadFully) reads a pending update in format V2.
     'StructStore.pendingStructs': {
